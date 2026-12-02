@@ -28,7 +28,7 @@ jobs:
         env:
           KP: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
-          if [ -z "$KP" ]; then echo "::error::Add the repository secret ANDROID_KEY_PASS first"; exit 1; fi
+          if [ -z "$KP" ]; then echo "::warning::ANDROID_KEY_PASS secret missing - building unsigned to check compilation"; exit 0; fi
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/release.keystore.enc -out android/release.keystore -pass env:KP
 
       - name: Build signed APK and AAB
@@ -38,6 +38,7 @@ jobs:
 
       - name: Collect outputs
         run: |
+          if [ ! -f android/release.keystore ]; then ls -R android/app/build/outputs; echo "::error::Build OK but unsigned. Add the repository secret ANDROID_KEY_PASS, then re-run."; exit 1; fi
           mkdir -p out
           cp android/app/build/outputs/apk/release/app-release.apk out/alzmat.apk
           cp android/app/build/outputs/bundle/release/app-release.aab out/alzmat.aab
