@@ -9,7 +9,7 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL, ...(SCH ? { 
 const q = (s, a) => pool.query(s, a);
 const CFG = { ann: '', maint: '' }, BANNED = new Set(), ADMIN_PASS = process.env.ADMIN_PASSWORD || '', TRIES = new Map();
 const TYPES = {'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon'};
-const MAX_UP = 40 * 1024 * 1024, GID = process.env.GOOGLE_CLIENT_ID || '';
+const MAX_UP = 50 * 1024 * 1024, GID = process.env.GOOGLE_CLIENT_ID || '';
 const gget = u => new Promise((ok, no) => https.get(u, r => { let d = ''; r.on('data', c => d += c); r.on('end', () => { try { ok({ s: r.statusCode, j: JSON.parse(d) }); } catch (e) { no(e); } }); }).on('error', no));
 
 async function init() {
@@ -43,7 +43,16 @@ async function init() {
   CREATE TABLE IF NOT EXISTS freq(from_id INT, to_id INT, status TEXT DEFAULT 'p', created TIMESTAMPTZ DEFAULT now(), PRIMARY KEY(from_id,to_id));
   CREATE TABLE IF NOT EXISTS post_views(post_id BIGINT, user_id INT, created TIMESTAMPTZ DEFAULT now(), PRIMARY KEY(post_id,user_id));
   CREATE TABLE IF NOT EXISTS events(id SERIAL PRIMARY KEY, user_id INT, title TEXT, place TEXT DEFAULT '', at TIMESTAMPTZ, descr TEXT DEFAULT '', created TIMESTAMPTZ DEFAULT now());
-  CREATE TABLE IF NOT EXISTS event_int(event_id INT, user_id INT, PRIMARY KEY(event_id,user_id));`);
+  CREATE TABLE IF NOT EXISTS event_int(event_id INT, user_id INT, PRIMARY KEY(event_id,user_id));
+  ALTER TABLE messages ADD COLUMN IF NOT EXISTS k TEXT DEFAULT 'text';
+  ALTER TABLE messages ADD COLUMN IF NOT EXISTS url TEXT;
+  ALTER TABLE messages ADD COLUMN IF NOT EXISTS meta JSONB;
+  ALTER TABLE messages ADD COLUMN IF NOT EXISTS gid INT;
+  CREATE INDEX IF NOT EXISTS msg_gid ON messages(gid,id);
+  ALTER TABLE media ADD COLUMN IF NOT EXISTS name TEXT;
+  CREATE TABLE IF NOT EXISTS cgroups(id SERIAL PRIMARY KEY, name TEXT NOT NULL, owner INT, about TEXT DEFAULT '', created TIMESTAMPTZ DEFAULT now());
+  CREATE TABLE IF NOT EXISTS cmembers(gid INT, uid INT, admin BOOLEAN DEFAULT false, last_read INT DEFAULT 0, joined TIMESTAMPTZ DEFAULT now(), PRIMARY KEY(gid,uid));
+  CREATE INDEX IF NOT EXISTS cmem_uid ON cmembers(uid);`);
 }
 async function loadCfg() {
   (await q('SELECT k,v FROM settings')).rows.forEach(r => CFG[r.k] = r.v);
@@ -94,7 +103,7 @@ async function admin(req, res, url) {
     if (b.act === 'ban' || b.act === 'unban') { await q('UPDATE users SET banned=$2 WHERE id=$1', [id, b.act === 'ban']); b.act === 'ban' ? BANNED.add(id) : BANNED.delete(id); }
     else if (b.act === 'pass') { const p = txt(b.pass, 100); if (p.length < 6) return json(res, 400, { e: 'كلمة السر 6 أحرف على الأقل' }); await q('UPDATE users SET pass=$2 WHERE id=$1', [id, hash(p)]); }
     else if (b.act === 'delete') {
-      await run([`DELETE FROM comment_likes WHERE comment_id IN (SELECT id FROM comments WHERE user_id=$1 OR post_id IN (SELECT id FROM posts WHERE user_id=$1)) OR user_id=$1`, `DELETE FROM comments WHERE user_id=$1 OR post_id IN (SELECT id FROM posts WHERE user_id=$1)`, `DELETE FROM likes WHERE user_id=$1 OR post_id IN (SELECT id FROM posts WHERE user_id=$1)`, `DELETE FROM post_views WHERE user_id=$1 OR post_id IN (SELECT id FROM posts WHERE user_id=$1)`, `DELETE FROM posts WHERE user_id=$1`, `DELETE FROM follows WHERE follower=$1 OR followee=$1`, `DELETE FROM freq WHERE from_id=$1 OR to_id=$1`, `DELETE FROM messages WHERE from_id=$1 OR to_id=$1`, `DELETE FROM event_int WHERE user_id=$1 OR event_id IN (SELECT id FROM events WHERE user_id=$1)`, `DELETE FROM events WHERE user_id=$1`, `DELETE FROM users WHERE id=$1`], [id]); BANNED.delete(id); }
+      await run([`DELETE FROM comment_likes WHERE comment_id IN (SELECT id FROM comments WHERE user_id=$1 OR post_id IN (SELECT id FROM posts WHERE user_id=$1)) OR user_id=$1`, `DELETE FROM comments WHERE user_id=$1 OR post_id IN (SELECT id FROM posts WHERE user_id=$1)`, `DELETE FROM likes WHERE user_id=$1 OR post_id IN (SELECT id FROM posts WHERE user_id=$1)`, `DELETE FROM post_views WHERE user_id=$1 OR post_id IN (SELECT id FROM posts WHERE user_id=$1)`, `DELETE FROM posts WHERE user_id=$1`, `DELETE FROM follows WHERE follower=$1 OR followee=$1`, `DELETE FROM freq WHERE from_id=$1 OR to_id=$1`, `DELETE FROM messages WHERE from_id=$1 OR to_id=$1`, `DELETE FROM cmembers WHERE uid=$1`, `DELETE FROM event_int WHERE user_id=$1 OR event_id IN (SELECT id FROM events WHERE user_id=$1)`, `DELETE FROM events WHERE user_id=$1`, `DELETE FROM users WHERE id=$1`], [id]); BANNED.delete(id); }
     else return json(res, 400, { e: 'bad' });
     return json(res, 200, { ok: 1 }); }
   if (url === '/api/admin/posts') {
@@ -174,9 +183,10 @@ async function api(req, res, url) {
       [uid, txt(b.name, 40) || 'مستخدم', txt(b.bio, 200), JSON.stringify(b.j || {}), JSON.stringify(b.int || {}), ok(b.avatar), ok(b.cover), t(b.work, 60), t(b.city, 60)]);
     return json(res, 200, { ok: 1 }); }
   if (url === '/api/upload') {
-    const mime = txt(req.headers['content-type'], 60);
-    if (!/^(image|video|audio)\//.test(mime) || !raw.length) return json(res, 400, { e: 'نوع ملف غير مدعوم' });
-    const r = await q('INSERT INTO media(mime,data) VALUES($1,$2) RETURNING id', [mime, raw]);
+    const mime = txt(req.headers['content-type'], 100).split(';')[0].trim().toLowerCase() || 'application/octet-stream';
+    let name = ''; try { name = decodeURIComponent(txt(req.headers['x-name'], 600)).replace(/[\\/\r\n"]/g, '_').slice(0, 150); } catch (e) {}
+    if (!raw.length || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)) return json(res, 400, { e: 'نوع ملف غير مدعوم' });
+    const r = await q('INSERT INTO media(mime,data,name) VALUES($1,$2,$3) RETURNING id', [mime, raw, name || null]);
     return json(res, 200, { url: '/media/' + r.rows[0].id });
   }
   if (url === '/api/post') { const b = J();
@@ -195,19 +205,66 @@ async function api(req, res, url) {
     if (!d.rowCount) await q('INSERT INTO follows VALUES($1,$2) ON CONFLICT DO NOTHING', [uid, id]);
     return json(res, 200, { ok: 1 }); }
   if (url === '/api/chats') {
-    const r = await q(`SELECT u.id,u.name,u.username,u.avatar,l.t last,(l.from_id=$1) mine,l.created lt,
+    const r = await q(`SELECT u.id,u.name,u.username,u.avatar,l.t last,l.k lk,(l.from_id=$1) mine,l.created lt,(u.last_seen>now()-interval '5 minutes') online,
       (SELECT count(*) FROM messages WHERE from_id=u.id AND to_id=$1 AND NOT seen)::int u
-      FROM users u LEFT JOIN LATERAL (SELECT t,from_id,created FROM messages m WHERE (m.from_id=u.id AND m.to_id=$1) OR (m.from_id=$1 AND m.to_id=u.id) ORDER BY id DESC LIMIT 1) l ON true
-      WHERE u.id<>$1 ORDER BY l.created DESC NULLS LAST,u.name LIMIT 200`, [uid]);
-    return json(res, 200, { users: r.rows.map(x => ({ ...x, name: esc(x.name) })) });
+      FROM users u LEFT JOIN LATERAL (SELECT t,k,from_id,created FROM messages m WHERE (m.from_id=u.id AND m.to_id=$1) OR (m.from_id=$1 AND m.to_id=u.id) ORDER BY id DESC LIMIT 1) l ON true
+      WHERE u.id<>$1 AND NOT u.banned ORDER BY l.created DESC NULLS LAST,u.name LIMIT 300`, [uid]);
+    const g = await q(`SELECT g.id,g.name,g.about,(SELECT count(*) FROM cmembers WHERE gid=g.id)::int n,l.t last,l.k lk,(l.from_id=$1) mine,l.created lt,lu.name lname,
+      (SELECT count(*) FROM messages WHERE gid=g.id AND id>c.last_read AND from_id<>$1)::int u
+      FROM cmembers c JOIN cgroups g ON g.id=c.gid LEFT JOIN LATERAL (SELECT t,k,from_id,created FROM messages m WHERE m.gid=g.id ORDER BY id DESC LIMIT 1) l ON true
+      LEFT JOIN users lu ON lu.id=l.from_id WHERE c.uid=$1 ORDER BY coalesce(l.created,g.created) DESC`, [uid]);
+    return json(res, 200, { users: r.rows.map(x => ({ ...x, name: esc(x.name) })), groups: g.rows.map(x => ({ ...x, name: esc(x.name), about: esc(x.about || ''), lname: esc(x.lname || '') })) });
   }
-  if (url === '/api/msgs') { const w = +new URL(req.url, 'http://x').searchParams.get('with') || 0;
-    const r = await q(`SELECT id,from_id,t,created FROM messages WHERE (from_id=$1 AND to_id=$2) OR (from_id=$2 AND to_id=$1) ORDER BY id DESC LIMIT 200`, [uid, w]);
+  const isMem = async (g) => (await q('SELECT admin FROM cmembers WHERE gid=$1 AND uid=$2', [g, uid])).rows[0];
+  const MSG = m => ({ id: m.id, t: m.t, k: m.k || 'text', url: m.url, meta: m.meta || {}, at: m.created, mine: m.from_id === uid, from: m.from_id, fn: m.fn ? esc(m.fn) : '', fa: m.fa || '' });
+  if (url === '/api/msgs') { const sp = new URL(req.url, 'http://x').searchParams, w = +sp.get('with') || 0, g = +sp.get('g') || 0, after = +sp.get('after') || 0;
+    if (g) { if (!(await isMem(g))) return json(res, 403, { e: 'لست عضواً في هذه المجموعة' });
+      const r = await q(`SELECT m.id,m.from_id,m.t,m.k,m.url,m.meta,m.created,u.name fn,u.avatar fa FROM messages m LEFT JOIN users u ON u.id=m.from_id WHERE m.gid=$1 AND m.id>$2 ORDER BY m.id DESC LIMIT 200`, [g, after]);
+      if (r.rows[0]) q('UPDATE cmembers SET last_read=greatest(last_read,$3) WHERE gid=$1 AND uid=$2', [g, uid, r.rows[0].id]).catch(() => {});
+      return json(res, 200, { msgs: r.rows.reverse().map(MSG) }); }
+    const r = await q(`SELECT id,from_id,t,k,url,meta,created,seen FROM messages WHERE ((from_id=$1 AND to_id=$2) OR (from_id=$2 AND to_id=$1)) AND gid IS NULL AND id>$3 ORDER BY id DESC LIMIT 200`, [uid, w, after]);
     q('UPDATE messages SET seen=true WHERE from_id=$2 AND to_id=$1 AND NOT seen', [uid, w]).catch(() => {});
-    return json(res, 200, { msgs: r.rows.reverse().map(m => ({ id: m.id, t: m.t, at: m.created, mine: m.from_id === uid })) }); }
-  if (url === '/api/msg') { const b = J(), t = esc(txt(b.t, 2000).trim());
-    if (!t || !(await q('SELECT 1 FROM users WHERE id=$1', [+b.to])).rowCount || +b.to === uid) return json(res, 400, { e: 'bad' });
-    await q('INSERT INTO messages(from_id,to_id,t) VALUES($1,$2,$3)', [uid, +b.to, t]); return json(res, 200, { ok: 1 }); }
+    const sn = (await q('SELECT max(id) m FROM messages WHERE from_id=$1 AND to_id=$2 AND seen AND gid IS NULL', [uid, w])).rows[0].m;
+    return json(res, 200, { msgs: r.rows.reverse().map(MSG), seen: sn || 0 }); }
+  if (url === '/api/msg') { const b = J(), K = ['text', 'image', 'video', 'audio', 'file', 'loc'].includes(b.k) ? b.k : 'text', t = esc(txt(b.t, 4000).trim()), g = +b.g || 0, to = +b.to || 0;
+    let u = null, meta = null;
+    if (['image', 'video', 'audio', 'file'].includes(K)) { if (!/^\/media\/\d+$/.test(b.url || '')) return json(res, 400, { e: 'bad media' }); u = b.url;
+      const m = b.meta || {}; meta = { name: esc(txt(m.name, 150)), size: Math.max(0, +m.size || 0), mime: txt(m.mime, 100), w: +m.w || 0, h: +m.h || 0, d: +m.d || 0 }; }
+    else if (K === 'loc') { const m = b.meta || {}, la = +m.lat, ln = +m.lng; if (!isFinite(la) || !isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180) return json(res, 400, { e: 'موقع غير صالح' }); meta = { lat: la, lng: ln, acc: Math.round(+m.acc || 0), live: 0 }; }
+    else if (!t) return json(res, 400, { e: 'bad' });
+    if (g) { if (!(await isMem(g))) return json(res, 403, { e: 'لست عضواً في هذه المجموعة' });
+      const r = await q('INSERT INTO messages(from_id,gid,t,k,url,meta,seen) VALUES($1,$2,$3,$4,$5,$6,true) RETURNING id', [uid, g, t, K, u, meta]);
+      q('UPDATE cmembers SET last_read=$3 WHERE gid=$1 AND uid=$2', [g, uid, r.rows[0].id]).catch(() => {}); return json(res, 200, { ok: 1, id: r.rows[0].id }); }
+    if (!to || to === uid || !(await q('SELECT 1 FROM users WHERE id=$1', [to])).rowCount) return json(res, 400, { e: 'bad' });
+    const r = await q('INSERT INTO messages(from_id,to_id,t,k,url,meta) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [uid, to, t, K, u, meta]); return json(res, 200, { ok: 1, id: r.rows[0].id }); }
+  if (url === '/api/group/create') { const b = J(), n = esc(txt(b.name, 60).trim()), ids = [...new Set((b.members || []).map(Number).filter(x => x && x !== uid))].slice(0, 500);
+    if (!n) return json(res, 400, { e: 'اكتب اسم المجموعة' });
+    const g = (await q('INSERT INTO cgroups(name,owner,about) VALUES($1,$2,$3) RETURNING id', [n, uid, esc(txt(b.about, 200))])).rows[0].id;
+    await q('INSERT INTO cmembers(gid,uid,admin) VALUES($1,$2,true)', [g, uid]);
+    if (ids.length) await q('INSERT INTO cmembers(gid,uid) SELECT $1,id FROM users WHERE id=ANY($2::int[]) ON CONFLICT DO NOTHING', [g, ids]);
+    await q('INSERT INTO messages(from_id,gid,t,k,seen) VALUES($1,$2,$3,$4,true)', [uid, g, 'أنشأ المجموعة «' + n + '»', 'sys']);
+    return json(res, 200, { ok: 1, id: g }); }
+  if (url === '/api/group') { const g = +new URL(req.url, 'http://x').searchParams.get('id') || 0, me = await isMem(g);
+    if (!me) return json(res, 403, { e: 'لست عضواً في هذه المجموعة' });
+    const gi = (await q('SELECT id,name,about,owner,created FROM cgroups WHERE id=$1', [g])).rows[0];
+    const m = await q(`SELECT u.id,u.name,u.username,u.avatar,c.admin,(u.last_seen>now()-interval '5 minutes') online FROM cmembers c JOIN users u ON u.id=c.uid WHERE c.gid=$1 ORDER BY c.admin DESC,u.name`, [g]);
+    return json(res, 200, { g: { ...gi, name: esc(gi.name), about: esc(gi.about || '') }, admin: me.admin, members: m.rows.map(x => ({ ...x, name: esc(x.name) })) }); }
+  if (url.startsWith('/api/group/')) { const b = J(), g = +b.g || 0, me = await isMem(g), op = url.slice(11);
+    if (!me) return json(res, 403, { e: 'لست عضواً في هذه المجموعة' });
+    const sys = t => q('INSERT INTO messages(from_id,gid,t,k,seen) VALUES($1,$2,$3,$4,true)', [uid, g, t, 'sys']);
+    if (op === 'leave') { await q('DELETE FROM cmembers WHERE gid=$1 AND uid=$2', [g, uid]); await sys('غادر المجموعة');
+      const left = (await q('SELECT uid,admin FROM cmembers WHERE gid=$1 ORDER BY admin DESC,joined LIMIT 1', [g])).rows[0];
+      if (!left) await q('DELETE FROM cgroups WHERE id=$1', [g]); else if (!left.admin) await q('UPDATE cmembers SET admin=true WHERE gid=$1 AND uid=$2', [g, left.uid]);
+      return json(res, 200, { ok: 1 }); }
+    if (!me.admin) return json(res, 403, { e: 'هذا الإجراء للمشرفين فقط' });
+    if (op === 'add') { const ids = (b.ids || []).map(Number).filter(Boolean).slice(0, 500);
+      const r = await q('INSERT INTO cmembers(gid,uid) SELECT $1,id FROM users WHERE id=ANY($2::int[]) ON CONFLICT DO NOTHING RETURNING uid', [g, ids]);
+      if (r.rowCount) await sys('أضاف ' + r.rowCount + ' عضو'); return json(res, 200, { ok: 1, n: r.rowCount }); }
+    if (op === 'kick') { await q('DELETE FROM cmembers WHERE gid=$1 AND uid=$2 AND uid<>$3', [g, +b.id, uid]); await sys('أزال عضواً من المجموعة'); return json(res, 200, { ok: 1 }); }
+    if (op === 'admin') { await q('UPDATE cmembers SET admin=NOT admin WHERE gid=$1 AND uid=$2 AND uid<>$3', [g, +b.id, uid]); return json(res, 200, { ok: 1 }); }
+    if (op === 'edit') { const n = esc(txt(b.name, 60).trim()); if (!n) return json(res, 400, { e: 'اكتب اسم المجموعة' });
+      await q('UPDATE cgroups SET name=$2,about=$3 WHERE id=$1', [g, n, esc(txt(b.about, 200))]); await sys('غيّر اسم المجموعة إلى «' + n + '»'); return json(res, 200, { ok: 1 }); }
+    return json(res, 404, { e: 'not found' }); }
   if (url === '/api/like') { const b = J(), id = +b.id, r = ['like','love','care','haha','wow','sad','angry'].includes(b.r) ? b.r : 'like';
     const cur = (await q('SELECT r FROM likes WHERE post_id=$1 AND user_id=$2', [id, uid])).rows[0];
     if (cur && (cur.r || 'like') === r) await q('DELETE FROM likes WHERE post_id=$1 AND user_id=$2', [id, uid]);
@@ -292,9 +349,12 @@ async function api(req, res, url) {
 }
 
 async function media(req, res, id) {
-  const r = await q('SELECT mime,data FROM media WHERE id=$1', [id]);
+  const r = await q('SELECT mime,data,name FROM media WHERE id=$1', [id]);
   if (!r.rows[0]) { res.writeHead(404); return res.end(); }
-  const { mime, data } = r.rows[0], h = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public,max-age=31536000,immutable' };
+  const { mime, data, name } = r.rows[0], safe = /^(image\/(jpeg|png|gif|webp|avif|heic|heif|bmp)|video\/|audio\/)/.test(mime);
+  const h = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public,max-age=31536000,immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'" };
+  const dl = /[?&]dl=1/.test(req.url) || (!safe && mime !== 'application/pdf');
+  if (dl || name) h['Content-Disposition'] = (dl ? 'attachment' : 'inline') + "; filename*=UTF-8''" + encodeURIComponent(name || ('file-' + id));
   const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
   if (m) { const s = m[1] ? +m[1] : 0, e = m[2] ? Math.min(+m[2], data.length - 1) : data.length - 1;
     res.writeHead(206, { ...h, 'Content-Range': `bytes ${s}-${e}/${data.length}`, 'Content-Length': e - s + 1 }); return res.end(data.subarray(s, e + 1)); }
