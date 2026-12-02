@@ -1,0 +1,40 @@
+plugins { id 'com.android.application' }
+
+def run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+def kp = System.getenv("KP")
+
+android {
+    namespace 'com.alzmat.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.alzmat.app'
+        minSdk 24
+        targetSdk 35
+        versionCode run
+        versionName "1.0." + run
+    }
+    signingConfigs {
+        release {
+            if (kp) {
+                storeFile file('../release.keystore')
+                storePassword kp
+                keyAlias 'alzmat'
+                keyPassword kp
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (kp) signingConfig signingConfigs.release
+        }
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

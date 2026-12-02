@@ -1,0 +1,59 @@
+name: Android APK + AAB
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Decrypt signing key
+        env:
+          KP: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -z "$KP" ]; then echo "::error::Add the repository secret ANDROID_KEY_PASS first"; exit 1; fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/release.keystore.enc -out android/release.keystore -pass env:KP
+
+      - name: Build signed APK and AAB
+        env:
+          KP: ${{ secrets.ANDROID_KEY_PASS }}
+        run: gradle -p android --no-daemon assembleRelease bundleRelease
+
+      - name: Collect outputs
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk out/alzmat.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab out/alzmat.aab
+          rm -f android/release.keystore
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alzmat-android-${{ github.run_number }}
+          path: out/*
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v1.0.${{ github.run_number }}
+          name: alzmat Android 1.0.${{ github.run_number }}
+          body: "APK للتثبيت المباشر، وAAB للرفع على Google Play."
+          files: |
+            out/alzmat.apk
+            out/alzmat.aab
