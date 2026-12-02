@@ -1,6 +1,6 @@
 {
   "name": "alzmat",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "alzmat - social app (Arabic RTL) with Postgres",
   "main": "server.js",
   "scripts": { "start": "node server.js" },

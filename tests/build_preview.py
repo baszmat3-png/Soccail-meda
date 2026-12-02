@@ -20,7 +20,7 @@ if(k=='/api/me'&&o.method=='PUT'){const b=JSON.parse(o.body);if(b.avatar)ME.avat
 if(k.startsWith('/api/')){const d=R[k]?R[k]():{ok:1};return new Response(JSON.stringify(d),{status:200,headers:{'Content-Type':'application/json'}})}return _f(u,o)}})()</script>'''
 h=rd('index.html').replace('<script src="/extra.js"></script><script src="/demo.js"></script>','')
 h=h.replace('<script>\nconst $=',mock+'<script>\nconst $=',1)
-js=rd('extra.js')+'\n'+rd('demo.js')+'\n'+rd('polish.js')+'\n'+rd('profile.js')+'\n'+rd('google.js')+'\n'+rd('chat.js')+'\n'+rd('design.js')
+js=rd('extra.js')+'\n'+rd('demo.js')+'\n'+rd('polish.js')+'\n'+rd('profile.js')+'\n'+rd('google.js')+'\n'+rd('chat.js')+'\n'+rd('sound.js')+'\n'+rd('design.js')
 for f in os.listdir(P+'demo'):
     js=js.replace('/demo/'+f.split('.')[0]+('.mp4' if f.endswith('mp4') else '.svg'),'') if False else js
 h=h.replace('</body>','<script>'+js+'</script></body>').replace("navigator.serviceWorker.register('/sw.js')","Promise.reject()")
