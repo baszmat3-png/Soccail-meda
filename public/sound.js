@@ -5,7 +5,7 @@ const st=document.createElement('style');st.textContent=`.sndi{position:absolute
 .rs .sndb{top:calc(70px + env(safe-area-inset-top,0px));bottom:auto;left:auto;right:14px}`;document.head.appendChild(st);
 let SND=true;try{SND=localStorage.getItem('alzsnd')!=='0'}catch(e){}
 let GEST=false,ACT=null,SELF=0;
-const want=()=>SND&&(GEST||(navigator.userActivation&&navigator.userActivation.hasBeenActive));
+const want=()=>SND;
 const media=el=>el.tagName=='VIDEO'?el:el.querySelector('audio');
 const icon=()=>SND?'🔊':'🔇';
 function badge(v){const box=v.closest('.rs')||v.parentNode;if(!box||v.tagName!='VIDEO')return;let b=box.querySelector(':scope>.sndb');if(!b){b=document.createElement('button');b.className='sndb';b.type='button';b.onclick=e=>{e.stopPropagation();setSnd(!SND,v)};if(getComputedStyle(box).position=='static')box.style.position='relative';box.appendChild(b)}b.textContent=v.muted?'🔇':'🔊'}
