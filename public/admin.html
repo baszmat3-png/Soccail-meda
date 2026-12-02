@@ -1,0 +1,42 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>لوحة تحكم alzmat</title>
+<style>
+:root{--bg:#f0f2f5;--cd:#fff;--tx:#050505;--sub:#65686c;--bl:#0866ff;--rd:#e41e3f;--gr:#31a24c;--ln:#dfe1e5;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#18191a;--cd:#242526;--tx:#e4e6eb;--sub:#b0b3b8;--ln:#3a3b3c;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px "Segoe UI",Tahoma,"Noto Sans Arabic",Arial,sans-serif;padding-top:env(safe-area-inset-top,0)}
+.w{max-width:900px;margin:0 auto;padding:12px}h1{font-size:22px;margin:0}.top{display:flex;justify-content:space-between;align-items:center;padding:8px 0 12px}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px}.tabs button,.b{border:0;border-radius:20px;padding:9px 16px;background:var(--cd);color:var(--tx);font:inherit;cursor:pointer;white-space:nowrap}
+.tabs button.on,.b.p{background:var(--bl);color:#fff}.b.r{background:var(--rd);color:#fff}.b.s{padding:6px 12px;font-size:14px;border-radius:10px;background:var(--ln)}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.k{background:var(--cd);border-radius:12px;padding:14px}.k b{display:block;font-size:26px}.k span{color:var(--sub);font-size:14px}
+.c{background:var(--cd);border-radius:12px;padding:12px 14px;margin:8px 0}.c .m{color:var(--sub);font-size:14px;margin-top:4px}.c .a{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+input[type=text],input[type=password],textarea{width:100%;padding:11px 14px;border-radius:10px;border:1px solid var(--ln);background:var(--cd);color:var(--tx);font:inherit}
+.bar{display:flex;gap:4px;align-items:flex-end;height:110px;margin-top:8px}.bar i{flex:1;background:var(--bl);border-radius:4px 4px 0 0;min-height:3px}.bar+.bar{height:auto;margin-top:4px}.bar span{flex:1;text-align:center;font-size:11px;color:var(--sub)}
+.tg{display:inline-block;border-radius:8px;padding:1px 8px;font-size:12px;color:#fff;background:var(--rd)}.on_{color:var(--gr)}#e{color:var(--rd);margin:8px 0}.lg{max-width:360px;margin:15vh auto;text-align:center}
+</style></head><body><div class="w" id="r"></div>
+<script>
+const $=id=>document.getElementById(id),f=n=>Number(n||0).toLocaleString('ar-EG');let T=sessionStorage.getItem('alza')||'',tab='ov',Q='',pg=0,err='';
+const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(u,b){const r=await fetch(u,{method:b?'POST':'GET',headers:{'x-admin':T,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined}),j=await r.json().catch(()=>({}));
+ if(r.status==401&&u!='/api/admin/login'){T='';sessionStorage.removeItem('alza');draw();throw new Error('auth')}if(!r.ok)throw new Error(j.e||'خطأ');return j}
+const ago=t=>{if(!t)return 'لم يدخل بعد';const m=(Date.now()-new Date(t))/6e4;return m<3?'<span class="on_">● متصل الآن</span>':m<60?'منذ '+f(Math.round(m))+' د':m<1440?'منذ '+f(Math.round(m/60))+' س':'منذ '+f(Math.round(m/1440))+' يوماً'};
+const TABS=[['ov','نظرة عامة'],['us','المستخدمون'],['ps','المنشورات'],['cm','التعليقات'],['ev','المناسبات'],['st','الإعدادات']];
+function draw(h){const r=$('r');if(!T){r.innerHTML=`<div class="lg"><h1>لوحة تحكم alzmat</h1><p style="color:var(--sub)">أدخل كلمة سر المشرف</p><input id="pw" type="password" placeholder="كلمة السر" onkeydown="if(event.key=='Enter')lg()"><div id="e">${esc(err)}</div><button class="b p" style="width:100%" onclick="lg()">دخول</button></div>`;return}
+ r.innerHTML=`<div class="top"><h1>لوحة التحكم</h1><button class="b" onclick="T='';sessionStorage.removeItem('alza');draw()">خروج</button></div><div class="tabs">${TABS.map(t=>`<button class="${tab==t[0]?'on':''}" onclick="tab='${t[0]}';Q='';pg=0;load()">${t[1]}</button>`).join('')}</div><div id="e">${esc(err)}</div><div id="v">${h||'جارٍ التحميل…'}</div>`}
+async function lg(){try{const d=await api('/api/admin/login',{p:$('pw').value});T=d.token;sessionStorage.setItem('alza',T);err='';load()}catch(e){err=e.message;draw()}}
+const srch=()=>`<div style="display:flex;gap:8px"><input type="text" id="q" placeholder="بحث…" value="${esc(Q)}" onkeydown="if(event.key=='Enter'){Q=this.value;pg=0;load()}"><button class="b p" onclick="Q=$('q').value;pg=0;load()">بحث</button></div>`;
+const pgr=n=>`<div style="display:flex;gap:8px;justify-content:center;margin:12px 0">${pg?`<button class="b" onclick="pg--;load()">السابق</button>`:''}${n>=30?`<button class="b" onclick="pg++;load()">التالي</button>`:''}</div>`;
+const act=(l,c,cls='s')=>`<button class="b ${cls}" onclick="${c}">${l}</button>`;
+async function load(){err='';draw();try{let h='';const q='?s='+encodeURIComponent(Q)+'&page='+pg;
+ if(tab=='ov'){const d=await api('/api/admin/overview'),mx=Math.max(1,...d.days.map(x=>x.posts));
+  h=`<div class="g">${[['المستخدمون',d.users],['جدد اليوم',d.users_today],['متصلون الآن',d.online],['محظورون',d.banned],['المنشورات',d.posts],['التعليقات',d.comments],['الإعجابات',d.likes],['الرسائل',d.messages],['المناسبات',d.events],['الوسائط',d.media],['حجم الوسائط (MB)',Math.round(d.media_bytes/1048576)]].map(x=>`<div class="k"><b>${f(x[1])}</b><span>${x[0]}</span></div>`).join('')}</div>
+  <div class="c"><b>المنشورات آخر 7 أيام</b><div class="bar">${d.days.map(x=>`<i style="height:${x.posts/mx*100}%" title="${x.posts}"></i>`).join('')}</div><div class="bar">${d.days.map(x=>`<span>${x.d}</span>`).join('')}</div></div>`}
+ else if(tab=='us'){const d=await api('/api/admin/users'+q);h=srch()+d.r.map(u=>`<div class="c"><b>${esc(u.name)}</b> <span class="m">@${esc(u.username)}</span> ${u.banned?'<span class="tg">محظور</span>':''}<div class="m">${f(u.posts)} منشور · ${f(u.followers)} متابع · ${ago(u.last_seen)}</div><div class="a">${u.banned?act('إلغاء الحظر',`ua(${u.id},'unban')`):act('حظر',`ua(${u.id},'ban')`,'r')}${act('تغيير كلمة السر',`ua(${u.id},'pass')`)}${act('حذف الحساب',`ua(${u.id},'delete')`,'r')}</div></div>`).join('')+pgr(d.r.length)}
+ else if(tab=='ps'){const d=await api('/api/admin/posts'+q);h=srch()+d.r.map(p=>`<div class="c"><b>${esc(p.n)}</b> <span class="m">${p.m?(p.k=='video'?'🎬 فيديو':'🖼️ صورة'):''}</span><div style="margin-top:4px">${p.t||'<span class="m">(بدون نص)</span>'}</div><div class="m">${f(p.v)} مشاهدة · ${f(p.l)} إعجاب · ${f(p.c)} تعليق</div><div class="a">${act('حذف المنشور',`del('post','${p.id}')`,'r')}</div></div>`).join('')+pgr(d.r.length)}
+ else if(tab=='cm'){const d=await api('/api/admin/comments'+q);h=srch()+d.r.map(c=>`<div class="c"><b>${esc(c.n)}</b><div style="margin-top:4px">${c.t}</div><div class="m">على: ${c.pt||'(منشور محذوف)'}</div><div class="a">${act('حذف التعليق',`del('comment',${c.id})`,'r')}</div></div>`).join('')+pgr(d.r.length)}
+ else if(tab=='ev'){const d=await api('/api/admin/events');h=d.r.map(e=>`<div class="c"><b>${e.title}</b><div class="m">${e.place||''} · ${new Date(e.at).toLocaleString('ar-EG')} · نظّمها ${esc(e.host)} · ${f(e.n)} مهتم</div><div class="a">${act('حذف',`del('event',${e.id})`,'r')}</div></div>`).join('')||'<div class="c">لا توجد مناسبات.</div>'}
+ else{const d=await api('/api/admin/settings');h=`<div class="c"><b>إعلان للمستخدمين</b><div class="m">يظهر كشريط في أعلى التطبيق. اتركه فارغاً لإخفائه.</div><textarea id="an" rows="3" style="margin-top:8px">${esc(d.ann)}</textarea></div><div class="c"><label><input type="checkbox" id="mt" ${d.maint?'checked':''}> وضع الصيانة (يمنع المستخدمين من استخدام التطبيق)</label></div><button class="b p" onclick="sv()">حفظ</button>`}
+ draw(h)}catch(e){if(e.message!='auth'){err=e.message;draw()}}}
+async function ua(id,a){try{let b={id,act:a};if(a=='delete'&&!confirm('حذف الحساب وكل بياناته نهائياً؟'))return;if(a=='ban'&&!confirm('حظر هذا الحساب؟'))return;if(a=='pass'){const p=prompt('كلمة السر الجديدة (6 أحرف على الأقل)');if(!p)return;b.pass=p}await api('/api/admin/user',b);load()}catch(e){err=e.message;draw()}}
+async function del(k,id){if(!confirm('تأكيد الحذف؟'))return;try{await api('/api/admin/'+k+'/delete',{id});load()}catch(e){err=e.message;draw()}}
+async function sv(){try{await api('/api/admin/settings',{ann:$('an').value,maint:$('mt').checked});err='';load()}catch(e){err=e.message;draw()}}
+T?load():draw();
+</script></body></html>
