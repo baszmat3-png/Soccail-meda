@@ -36,14 +36,14 @@ async function init() {
   ALTER TABLE follows ADD COLUMN IF NOT EXISTS created TIMESTAMPTZ DEFAULT now();
   ALTER TABLE users ADD COLUMN IF NOT EXISTS banned BOOLEAN DEFAULT false;
   CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
+  CREATE TABLE IF NOT EXISTS comments(id SERIAL PRIMARY KEY, post_id BIGINT, user_id INT, t TEXT, created TIMESTAMPTZ DEFAULT now());
   ALTER TABLE comments ADD COLUMN IF NOT EXISTS parent INT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS links TEXT DEFAULT '';
   CREATE TABLE IF NOT EXISTS comment_likes(comment_id INT, user_id INT, PRIMARY KEY(comment_id,user_id));
   CREATE TABLE IF NOT EXISTS freq(from_id INT, to_id INT, status TEXT DEFAULT 'p', created TIMESTAMPTZ DEFAULT now(), PRIMARY KEY(from_id,to_id));
   CREATE TABLE IF NOT EXISTS post_views(post_id BIGINT, user_id INT, created TIMESTAMPTZ DEFAULT now(), PRIMARY KEY(post_id,user_id));
   CREATE TABLE IF NOT EXISTS events(id SERIAL PRIMARY KEY, user_id INT, title TEXT, place TEXT DEFAULT '', at TIMESTAMPTZ, descr TEXT DEFAULT '', created TIMESTAMPTZ DEFAULT now());
-  CREATE TABLE IF NOT EXISTS event_int(event_id INT, user_id INT, PRIMARY KEY(event_id,user_id));
-  CREATE TABLE IF NOT EXISTS comments(id SERIAL PRIMARY KEY, post_id BIGINT, user_id INT, t TEXT, created TIMESTAMPTZ DEFAULT now());`);
+  CREATE TABLE IF NOT EXISTS event_int(event_id INT, user_id INT, PRIMARY KEY(event_id,user_id));`);
 }
 async function loadCfg() {
   (await q('SELECT k,v FROM settings')).rows.forEach(r => CFG[r.k] = r.v);
