@@ -3,7 +3,8 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { Pool } = require('pg'), https = require('https');
 const PORT = process.env.PORT || 3000, DIR = path.join(__dirname, 'public');
 const SECRET = process.env.SECRET || 'dev-secret-change-me';
-const pool = new Pool({ connectionString: process.env.DATABASE_URL,
+const SCH = (process.env.DB_SCHEMA || '').replace(/[^a-z0-9_]/gi, '');
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, ...(SCH ? { options: '-c search_path=' + SCH } : {}),
   ssl: process.env.DATABASE_URL && !/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL) ? { rejectUnauthorized: false } : false });
 const q = (s, a) => pool.query(s, a);
 const CFG = { ann: '', maint: '' }, BANNED = new Set(), ADMIN_PASS = process.env.ADMIN_PASSWORD || '', TRIES = new Map();
@@ -12,6 +13,8 @@ const MAX_UP = 40 * 1024 * 1024, GID = process.env.GOOGLE_CLIENT_ID || '';
 const gget = u => new Promise((ok, no) => https.get(u, r => { let d = ''; r.on('data', c => d += c); r.on('end', () => { try { ok({ s: r.statusCode, j: JSON.parse(d) }); } catch (e) { no(e); } }); }).on('error', no));
 
 async function init() {
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL غير مضبوط');
+  if (SCH) await q('CREATE SCHEMA IF NOT EXISTS ' + SCH);
   await q(`CREATE TABLE IF NOT EXISTS users(id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, pass TEXT NOT NULL, name TEXT NOT NULL, bio TEXT DEFAULT '', j JSONB DEFAULT '{}', int JSONB DEFAULT '{}', created TIMESTAMPTZ DEFAULT now());
   ALTER TABLE users ADD COLUMN IF NOT EXISTS birth DATE;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS gsub TEXT;
@@ -127,7 +130,7 @@ async function api(req, res, url) {
     if (!/^[a-z0-9_.]{3,30}$/.test(u) || p.length < 6) return json(res, 400, { e: 'اسم المستخدم (3+ أحرف إنكليزية/أرقام) وكلمة السر (6+) مطلوبة' });
     if (!bd || isNaN(bd) || bd > now || (now - bd) / 31557600000 < 13) return json(res, 400, { e: 'تاريخ الميلاد غير صالح (العمر الأدنى 13 سنة)' });
     try { const r = await q('INSERT INTO users(username,pass,name,birth,gender) VALUES($1,$2,$3,$4,$5) RETURNING id', [u, hash(p), n, b.birth, ['f', 'm', 'x'].includes(b.gender) ? b.gender : 'x']); return json(res, 200, { token: sign(r.rows[0].id), name: esc(n) }); }
-    catch (e) { return json(res, 409, { e: 'اسم المستخدم مستخدم' }); }
+    catch (e) { if (e.code === '23505') return json(res, 409, { e: 'اسم المستخدم مستخدم' }); console.error('register:', e.message); return json(res, 503, { e: 'تعذّر الاتصال بقاعدة البيانات، حاول لاحقاً' }); }
   }
   if (url === '/api/config') return json(res, 200, { gid: GID });
   if (url === '/api/google') {

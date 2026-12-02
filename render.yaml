@@ -1,24 +1,21 @@
 databases:
   - name: alzmat-db
-    plan: free
-    databaseName: alzmat
-    user: alzmat
+    plan: basic-256mb
+    region: frankfurt
+    databaseName: alzmat_db
+    user: alzmat_db_user
+    postgresMajorVersion: "17"
+    diskSizeGB: 1
 services:
   - type: web
     name: alzmat
     runtime: node
     plan: free
+    region: frankfurt
     buildCommand: npm install
     startCommand: npm start
-    healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL
         fromDatabase:
           name: alzmat-db
           property: connectionString
-      - key: SECRET
-        generateValue: true
-      - key: ADMIN_PASSWORD
-        generateValue: true
-      - key: GOOGLE_CLIENT_ID
-        sync: false
